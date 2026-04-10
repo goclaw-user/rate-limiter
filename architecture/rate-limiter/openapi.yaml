@@ -1,0 +1,973 @@
+openapi: 3.1.0
+info:
+  title: Distributed Rate Limiter API
+  version: 1.0.0
+  description: |
+    Distributed rate limiting service with Redis cluster backend.
+    Supports multiple algorithms (token bucket, sliding window, fixed window)
+    and real-time configuration management.
+  
+  contact:
+    name: Architecture Team
+    email: arch@company.com
+  
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://localhost:8080/v1
+    description: Local development
+  - url: https://rate-limiter.prod.internal/v1
+    description: Production environment
+
+tags:
+  - name: rate-limiting
+    description: Rate limit checking endpoints
+  - name: admin
+    description: Administrative operations
+  - name: metrics
+    description: Metrics and monitoring
+
+paths:
+  /check:
+    post:
+      summary: Check if request is allowed under rate limit
+      description: |
+        Performs an atomic rate limit check using the configured algorithm.
+        Returns decision along with rate limit metadata for response headers.
+      operationId: checkRateLimit
+      tags:
+        - rate-limiting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLimitCheckRequest'
+            examples:
+              api-key-based:
+                summary: Check by API key
+                value:
+                  client_id: api_12345
+                  policy_id: api_standard
+                  context:
+                    user_id: user_67890
+                    resource_type: write
+              ip-based:
+                summary: Check by IP address
+                value:
+                  client_id: "192.168.1.100"
+                  policy_id: ip_anonymous
+                  context:
+                    endpoint: /api/v1/data
+      responses:
+        '200':
+          description: Request allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitCheckResponse'
+              examples:
+                allowed:
+                  summary: Request allowed
+                  value:
+                    allowed: true
+                    tokens_remaining: 85
+                    tokens_capacity: 100
+                    reset_at: 1712808000
+                    retry_after: 0
+                    policy_id: api_standard
+                    algorithm: token_bucket
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per window
+              schema:
+                type: integer
+              example: 100
+            X-RateLimit-Remaining:
+              description: Requests remaining in current window
+              schema:
+                type: integer
+              example: 85
+            X-RateLimit-Reset:
+              description: Unix timestamp when window resets
+              schema:
+                type: integer
+              example: 1712808000
+            X-RateLimit-Reset-After:
+              description: Seconds until window resets
+              schema:
+                type: integer
+              example: 45
+        '429':
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitCheckResponse'
+              examples:
+                denied:
+                  summary: Request denied
+                  value:
+                    allowed: false
+                    tokens_remaining: 0
+                    tokens_capacity: 100
+                    reset_at: 1712808000
+                    retry_after: 45
+                    policy_id: api_standard
+                    algorithm: token_bucket
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per window
+              schema:
+                type: integer
+              example: 100
+            X-RateLimit-Remaining:
+              description: Requests remaining in current window
+              schema:
+                type: integer
+              example: 0
+            X-RateLimit-Reset:
+              description: Unix timestamp when window resets
+              schema:
+                type: integer
+              example: 1712808000
+            Retry-After:
+              description: Seconds until retry is allowed
+              schema:
+                type: integer
+              example: 45
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /batch-check:
+    post:
+      summary: Batch check multiple rate limits
+      description: |
+        Check multiple rate limits in a single request. Useful for APIs
+        with multiple concurrent operations or complex rate limit policies.
+      operationId: batchCheckRateLimit
+      tags:
+        - rate-limiting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchCheckRequest'
+            examples:
+              multiple-policies:
+                summary: Check against multiple policies
+                value:
+                  client_id: api_12345
+                  checks:
+                    - policy_id: api_standard
+                      context:
+                        resource_type: read
+                    - policy_id: api_write
+                      context:
+                        resource_type: write
+                    - policy_id: expensive_ops
+                      context:
+                        operation: export
+      responses:
+        '200':
+          description: Batch check completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchCheckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/policies:
+    get:
+      summary: List all rate limit policies
+      description: Retrieve all configured rate limit policies with optional filtering.
+      operationId: listPolicies
+      tags:
+        - admin
+      parameters:
+        - name: page
+          in: query
+          description: Page number (1-indexed)
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: Number of policies per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: algorithm
+          in: query
+          description: Filter by algorithm type
+          schema:
+            type: string
+            enum: [token_bucket, sliding_window, fixed_window]
+        - name: enabled
+          in: query
+          description: Filter by enabled status
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: List of policies
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      summary: Create a new rate limit policy
+      description: Create a new rate limit policy with specified configuration.
+      operationId: createPolicy
+      tags:
+        - admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyCreateRequest'
+            examples:
+              token-bucket:
+                summary: Token bucket policy
+                value:
+                  policy_id: api_standard
+                  name: Standard API Rate Limit
+                  description: 1000 requests per hour with burst capacity
+                  algorithm: token_bucket
+                  capacity: 1000
+                  rate: 0.278  # 1000/3600
+                  burst_capacity: 100
+                  priority: 50
+                  enabled: true
+                  metadata:
+                    tier: standard
+                    cost_per_request: 0.001
+              sliding-window:
+                summary: Sliding window policy for strict limits
+                value:
+                  policy_id: expensive_ops
+                  name: Expensive Operations
+                  description: Strict limit of 5 operations per minute
+                  algorithm: sliding_window
+                  limit: 5
+                  window: 60
+                  priority: 100
+                  enabled: true
+                  metadata:
+                    operation_types: [export, bulk_import]
+      responses:
+        '201':
+          description: Policy created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/policies/{policy_id}:
+    get:
+      summary: Get a specific rate limit policy
+      description: Retrieve detailed information about a specific policy.
+      operationId: getPolicy
+      tags:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+      responses:
+        '200':
+          description: Policy details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    put:
+      summary: Update a rate limit policy
+      description: Update an existing rate limit policy. All fields are required for full update.
+      operationId: updatePolicy
+      tags:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyUpdateRequest'
+      responses:
+        '200':
+          description: Policy updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    delete:
+      summary: Delete a rate limit policy
+      description: Delete a rate limit policy. Cannot delete if in use by clients.
+      operationId: deletePolicy
+      tags:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+      responses:
+        '204':
+          description: Policy deleted successfully
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/clients/{client_id}/policies:
+    get:
+      summary: Get policies for a specific client
+      description: Retrieve all rate limit policies applicable to a specific client.
+      operationId: getClientPolicies
+      tags:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      responses:
+        '200':
+          description: Client policies
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientPoliciesResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    put:
+      summary: Assign policies to a client
+      description: Assign rate limit policies to a client. Replaces existing assignments.
+      operationId: assignClientPolicies
+      tags:
+        - admin
+      parameters:
+        - $ref: '#/components/parameters/ClientId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientPoliciesRequest'
+      responses:
+        '200':
+          description: Policies assigned successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientPoliciesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /admin/status:
+    get:
+      summary: Get rate limiter status
+      description: Retrieve system status including Redis health, metrics summary, and configuration.
+      operationId: getStatus
+      tags:
+        - admin
+      responses:
+        '200':
+          description: System status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /metrics:
+    get:
+      summary: Prometheus metrics endpoint
+      description: Expose Prometheus metrics for monitoring and alerting.
+      operationId: getMetrics
+      tags:
+        - metrics
+      responses:
+        '200':
+          description: Prometheus metrics in plain text format
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                rate_limit_requests_total{client_id="api_12345",policy_id="api_standard",decision="allowed"} 12345
+                rate_limit_decisions{client_id="api_12345",policy_id="api_standard",decision="allowed"} 12000
+                rate_limit_decisions{client_id="api_12345",policy_id="api_standard",decision="denied"} 345
+                rate_limit_tokens_remaining{client_id="api_12345",policy_id="api_standard"} 85
+                rate_limit_latency_seconds_bucket{operation="check",le="0.001"} 5000
+                rate_limit_latency_seconds_bucket{operation="check",le="0.005"} 9500
+                rate_limit_latency_seconds_bucket{operation="check",le="+Inf"} 10000
+                rate_limit_latency_seconds_sum{operation="check"} 45.5
+                rate_limit_latency_seconds_count{operation="check"} 10000
+
+  /health:
+    get:
+      summary: Health check endpoint
+      description: Simple health check for load balancers and orchestrators.
+      operationId: healthCheck
+      tags:
+        - metrics
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+        '503':
+          description: Service is unhealthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: unhealthy
+                  error:
+                    type: string
+                    example: Redis connection failed
+
+components:
+  schemas:
+    RateLimitCheckRequest:
+      type: object
+      required:
+        - client_id
+        - policy_id
+      properties:
+        client_id:
+          type: string
+          description: Unique client identifier (API key, user ID, IP address)
+          example: "api_12345"
+        policy_id:
+          type: string
+          description: Policy to check against
+          example: "api_standard"
+        context:
+          type: object
+          description: Additional context for policy resolution
+          additionalProperties: true
+          example:
+            user_id: "user_67890"
+            resource_type: "write"
+
+    RateLimitCheckResponse:
+      type: object
+      required:
+        - allowed
+        - tokens_remaining
+        - tokens_capacity
+        - reset_at
+        - retry_after
+        - policy_id
+        - algorithm
+      properties:
+        allowed:
+          type: boolean
+          description: Whether the request is allowed
+          example: true
+        tokens_remaining:
+          type: integer
+          description: Tokens/requests remaining in current window
+          example: 85
+        tokens_capacity:
+          type: integer
+          description: Maximum tokens/requests capacity
+          example: 100
+        reset_at:
+          type: integer
+          description: Unix timestamp when window resets
+          example: 1712808000
+        retry_after:
+          type: integer
+          description: Seconds until retry is allowed (0 if allowed)
+          example: 0
+        policy_id:
+          type: string
+          description: Policy that was applied
+          example: "api_standard"
+        algorithm:
+          type: string
+          enum: [token_bucket, sliding_window, fixed_window]
+          description: Algorithm used for this check
+          example: "token_bucket"
+
+    BatchCheckRequest:
+      type: object
+      required:
+        - client_id
+        - checks
+      properties:
+        client_id:
+          type: string
+          description: Unique client identifier
+          example: "api_12345"
+        checks:
+          type: array
+          description: Array of checks to perform
+          items:
+            type: object
+            required:
+              - policy_id
+            properties:
+              policy_id:
+                type: string
+                example: "api_standard"
+              context:
+                type: object
+                additionalProperties: true
+
+    BatchCheckResponse:
+      type: object
+      required:
+        - client_id
+        - results
+      properties:
+        client_id:
+          type: string
+          example: "api_12345"
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/RateLimitCheckResponse'
+
+    PolicyCreateRequest:
+      type: object
+      required:
+        - policy_id
+        - name
+        - algorithm
+      properties:
+        policy_id:
+          type: string
+          pattern: '^[a-z0-9_-]+$'
+          description: Unique policy identifier (lowercase, alphanumeric, dash, underscore)
+          example: "api_standard"
+        name:
+          type: string
+          description: Human-readable policy name
+          example: "Standard API Rate Limit"
+        description:
+          type: string
+          description: Detailed policy description
+          example: "1000 requests per hour with burst capacity"
+        algorithm:
+          type: string
+          enum: [token_bucket, sliding_window, fixed_window]
+          description: Rate limiting algorithm
+          example: "token_bucket"
+        capacity:
+          type: integer
+          minimum: 1
+          description: Token bucket capacity (for token_bucket algorithm)
+          example: 1000
+        rate:
+          type: number
+          format: float
+          minimum: 0.000001
+          description: Token refill rate per second (for token_bucket algorithm)
+          example: 0.278
+        burst_capacity:
+          type: integer
+          minimum: 0
+          description: Additional burst capacity (optional)
+          example: 100
+        limit:
+          type: integer
+          minimum: 1
+          description: Request limit per window (for sliding_window and fixed_window)
+          example: 100
+        window:
+          type: integer
+          minimum: 1
+          description: Window size in seconds (for sliding_window and fixed_window)
+          example: 60
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Policy priority (higher = more restrictive)
+          default: 50
+          example: 50
+        enabled:
+          type: boolean
+          description: Whether the policy is active
+          default: true
+        metadata:
+          type: object
+          description: Additional policy metadata
+          additionalProperties: true
+          example:
+            tier: "standard"
+            cost_per_request: 0.001
+
+    PolicyUpdateRequest:
+      type: object
+      required:
+        - name
+        - algorithm
+      properties:
+        name:
+          type: string
+          description: Human-readable policy name
+          example: "Updated API Rate Limit"
+        description:
+          type: string
+          description: Detailed policy description
+        algorithm:
+          type: string
+          enum: [token_bucket, sliding_window, fixed_window]
+          description: Rate limiting algorithm
+        capacity:
+          type: integer
+          minimum: 1
+          description: Token bucket capacity
+        rate:
+          type: number
+          format: float
+          minimum: 0.000001
+          description: Token refill rate per second
+        burst_capacity:
+          type: integer
+          minimum: 0
+          description: Additional burst capacity
+        limit:
+          type: integer
+          minimum: 1
+          description: Request limit per window
+        window:
+          type: integer
+          minimum: 1
+          description: Window size in seconds
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Policy priority
+        enabled:
+          type: boolean
+          description: Whether the policy is active
+        metadata:
+          type: object
+          description: Additional policy metadata
+          additionalProperties: true
+
+    PolicyResponse:
+      type: object
+      required:
+        - policy_id
+        - name
+        - algorithm
+        - created_at
+        - updated_at
+      properties:
+        policy_id:
+          type: string
+          example: "api_standard"
+        name:
+          type: string
+          example: "Standard API Rate Limit"
+        description:
+          type: string
+          example: "1000 requests per hour with burst capacity"
+        algorithm:
+          type: string
+          enum: [token_bucket, sliding_window, fixed_window]
+          example: "token_bucket"
+        capacity:
+          type: integer
+          example: 1000
+        rate:
+          type: number
+          format: float
+          example: 0.278
+        burst_capacity:
+          type: integer
+          example: 100
+        limit:
+          type: integer
+          example: 100
+        window:
+          type: integer
+          example: 60
+        priority:
+          type: integer
+          example: 50
+        enabled:
+          type: boolean
+          example: true
+        metadata:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+          example: "2024-04-10T12:00:00Z"
+        updated_at:
+          type: string
+          format: date-time
+          example: "2024-04-10T12:00:00Z"
+        version:
+          type: integer
+          description: Policy version for consistency tracking
+          example: 3
+
+    PolicyListResponse:
+      type: object
+      required:
+        - policies
+        - total
+        - page
+        - page_size
+      properties:
+        policies:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyResponse'
+        total:
+          type: integer
+          description: Total number of policies
+          example: 25
+        page:
+          type: integer
+          example: 1
+        page_size:
+          type: integer
+          example: 20
+
+    ClientPoliciesRequest:
+      type: object
+      required:
+        - policy_ids
+      properties:
+        policy_ids:
+          type: array
+          description: List of policy IDs to assign to client
+          items:
+            type: string
+          example: ["api_standard", "api_write", "expensive_ops"]
+
+    ClientPoliciesResponse:
+      type: object
+      required:
+        - client_id
+        - policies
+      properties:
+        client_id:
+          type: string
+          example: "api_12345"
+        policies:
+          type: array
+          items:
+            type: object
+            required:
+              - policy_id
+              - priority
+            properties:
+              policy_id:
+                type: string
+                example: "api_standard"
+              priority:
+                type: integer
+                example: 50
+
+    StatusResponse:
+      type: object
+      required:
+        - status
+        - version
+      properties:
+        status:
+          type: string
+          enum: [healthy, degraded, unhealthy]
+          example: "healthy"
+        version:
+          type: string
+          example: "1.0.0"
+        redis:
+          type: object
+          required:
+            - connected
+          properties:
+            connected:
+              type: boolean
+              example: true
+            latency_ms:
+              type: number
+              format: float
+              example: 2.5
+            cluster_size:
+              type: integer
+              example: 6
+        metrics:
+          type: object
+          properties:
+            total_checks:
+              type: integer
+              example: 1234567
+            allow_rate:
+              type: number
+              format: float
+              example: 0.95
+            p95_latency_ms:
+              type: number
+              format: float
+              example: 5.2
+        uptime_seconds:
+          type: number
+          format: float
+          example: 86400
+
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          description: Error type
+          example: "validation_error"
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Invalid policy_id format"
+        details:
+          type: object
+          description: Additional error details
+          additionalProperties: true
+
+  parameters:
+    PolicyId:
+      name: policy_id
+      in: path
+      description: Policy identifier
+      required: true
+      schema:
+        type: string
+      example: api_standard
+
+    ClientId:
+      name: client_id
+      in: path
+      description: Client identifier
+      required: true
+      schema:
+        type: string
+      example: api_12345
+
+  responses:
+    BadRequest:
+      description: Bad request - invalid parameters or request body
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: validation_error
+            message: Invalid policy_id format
+            details:
+              field: policy_id
+              constraint: must match pattern ^[a-z0-9_-]+$
+
+    Unauthorized:
+      description: Unauthorized - invalid or missing authentication
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: unauthorized
+            message: Invalid API key
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: not_found
+            message: Policy not found
+
+    Conflict:
+      description: Resource already exists
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: conflict
+            message: Policy with this ID already exists
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: internal_error
+            message: An unexpected error occurred

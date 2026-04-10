@@ -1,0 +1,116 @@
+site_name: Rate Limiter Documentation
+site_description: Comprehensive documentation for the Rate Limiter service
+site_author: SDLC Team
+site_url: https://sdlc-team.github.io/rate-limiter/
+
+repo_name: rate-limiter
+repo_url: https://github.com/sdlc-team/rate-limiter
+
+nav:
+  - Home:
+      - index.md
+      - quick-start.md
+  - API Documentation:
+      - api/overview.md
+      - api/openapi-spec.md
+      - api/endpoints.md
+      - api/errors.md
+      - api/headers.md
+      - api/examples.md
+  - User Guide:
+      - guide/installation.md
+      - guide/configuration.md
+      - guide/usage-go.md
+      - guide/usage-python.md
+      - guide/usage-nodejs.md
+      - guide/migration.md
+  - Operator Guide:
+      - ops/deployment.md
+      - ops/scaling.md
+      - ops/monitoring.md
+      - ops/troubleshooting.md
+      - ops/security.md
+  - Architecture:
+      - arch/overview.md
+      - arch/algorithms.md
+      - arch/design-decisions.md
+      - arch/performance.md
+  - Changelog:
+      - changelog.md
+
+theme:
+  name: material
+  language: en
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.indexes
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+    - toc.integrate
+  plugins:
+    - search
+    - git-revision-date-localized:
+        type: date
+        timezone: UTC
+        fallback_to_build_date: true
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/sdlc-team/rate-limiter
+  version:
+    provider: mike
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - tables
+  - toc:
+      permalink: true
+
+plugins:
+  - search:
+      separator: '[\s\-,:!=\[\]()"`/]+|\.(?!\d)|&[lg]t;|&amp;(?!#);'
+  - git-revision-date:
+      enabled_if_env: CI
+  - mkdocs-openapi-plugin:
+      template: openapi
+      spec_file: openapi.yaml
+      ui: redoc
+
+copyright: |
+  &copy; 2024 SDLC Team. All rights reserved.

@@ -1,0 +1,75 @@
+server:
+  host: "0.0.0.0"
+  port: 8080
+  read_timeout: 30s
+  write_timeout: 30s
+  shutdown_timeout: 30s
+
+redis:
+  cluster:
+    enabled: false
+  addrs:
+    - "localhost:6379"
+  password: ""
+  db: 0
+  pool_size: 50
+  min_idle_conns: 10
+  max_retries: 3
+  read_timeout: 2000ms
+  write_timeout: 2000ms
+  pool_timeout: 5000ms
+  dial_timeout: 5000ms
+  circuit_breaker:
+    enabled: true
+    max_requests: 100
+    interval: 60s
+    timeout: 30s
+    ready_to_trip: 5
+
+limiter:
+  default_algorithm: "token_bucket"
+  default_capacity: 100
+  default_rate: 10.0
+  default_window: 60
+  fallback_to_memory: true
+  fallback_ttl: 300s
+  check_timeout: 200ms
+
+metrics:
+  enabled: true
+  path: "/metrics"
+  histogram_buckets:
+    - 0.001
+    - 0.005
+    - 0.010
+    - 0.025
+    - 0.050
+    - 0.100
+    - 0.250
+    - 0.500
+    - 1.000
+    - 2.500
+    - 5.000
+    - 10.000
+
+logging:
+  level: "info"
+  format: "json"
+  encoding: "json"
+  output_paths:
+    - "stdout"
+  error_output_paths:
+    - "stderr"
+
+health:
+  enabled: true
+  path: "/health"
+  check_interval: 30s
+  timeout: 10s
+
+admin:
+  enabled: true
+  api_key_header: "X-API-Key"
+  api_keys:
+    - "admin-key-dev"
+    - "admin-key-prod"

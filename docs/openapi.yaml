@@ -1,0 +1,653 @@
+openapi: 3.1.0
+info:
+  title: Rate Limiter API
+  description: |
+    High-performance distributed rate limiting API.
+    Protect your APIs from abuse and ensure fair resource allocation.
+  version: 1.0.0
+  contact:
+    name: SDLC Team
+    email: support@sdlc-team.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://api.ratelimiter.com/v1
+    description: Production server
+  - url: https://staging-api.ratelimiter.com/v1
+    description: Staging server
+  - url: http://localhost:8080/v1
+    description: Local development server
+
+tags:
+  - name: rate-limiting
+    description: Core rate limiting operations
+  - name: configuration
+    description: Manage rate limit rules
+  - name: monitoring
+    description: Metrics and health checks
+  - name: admin
+    description: Administrative operations
+
+paths:
+  /check:
+    post:
+      tags:
+        - rate-limiting
+      summary: Check rate limit
+      description: |
+        Check if a request should be allowed based on rate limiting rules.
+        Returns remaining quota and reset timestamp.
+      operationId: checkRateLimit
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLimitCheckRequest'
+            examples:
+              token_bucket:
+                summary: Token bucket algorithm
+                value:
+                  key: "user:123"
+                  algorithm: "token_bucket"
+                  limit: 100
+                  burst: 10
+                  window: 60
+              sliding_window:
+                summary: Sliding window algorithm
+                value:
+                  key: "client:abc"
+                  algorithm: "sliding_window"
+                  limit: 1000
+                  window: 3600
+      responses:
+        '200':
+          description: Request allowed
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/X-RateLimit-Limit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/X-RateLimit-Remaining'
+            X-RateLimit-Reset:
+              $ref: '#/components/headers/X-RateLimit-Reset'
+            X-RateLimit-Reset-After:
+              $ref: '#/components/headers/X-RateLimit-Reset-After'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitCheckResponse'
+              examples:
+                allowed:
+                  summary: Request is allowed
+                  value:
+                    allowed: true
+                    remaining: 99
+                    reset: 1712894400
+                    retry_after: 0
+                    limit: 100
+                    window: 60
+        '429':
+          description: Rate limit exceeded
+          headers:
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/X-RateLimit-Limit'
+            X-RateLimit-Remaining:
+              $ref: '#/components/headers/X-RateLimit-Remaining'
+            X-RateLimit-Reset:
+              $ref: '#/components/headers/X-RateLimit-Reset'
+            X-RateLimit-Reset-After:
+              $ref: '#/components/headers/X-RateLimit-Reset-After'
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitCheckResponse'
+              examples:
+                blocked:
+                  summary: Request blocked due to rate limit
+                  value:
+                    allowed: false
+                    remaining: 0
+                    reset: 1712894400
+                    retry_after: 30
+                    limit: 100
+                    window: 60
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reset:
+    post:
+      tags:
+        - admin
+      summary: Reset rate limit
+      description: |
+        Manually reset the rate limit counter for a specific key.
+        Requires admin privileges.
+      operationId: resetRateLimit
+      security:
+        - ApiKeyAuth: []
+        - AdminAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - key
+              properties:
+                key:
+                  type: string
+                  description: Unique identifier for the rate limit counter
+                  example: "user:123"
+      responses:
+        '200':
+          description: Rate limit reset successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  key:
+                    type: string
+                    example: "user:123"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /rules:
+    get:
+      tags:
+        - configuration
+      summary: List rate limit rules
+      description: Retrieve all configured rate limit rules
+      operationId: listRules
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: List of rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RateLimitRule'
+                  total:
+                    type: integer
+                    example: 5
+
+  /rules:
+    post:
+      tags:
+        - configuration
+      summary: Create rate limit rule
+      description: Create a new rate limit rule
+      operationId: createRule
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLimitRule'
+      responses:
+        '201':
+          description: Rule created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitRule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /rules/{ruleId}:
+    get:
+      tags:
+        - configuration
+      summary: Get rate limit rule
+      description: Retrieve a specific rate limit rule
+      operationId: getRule
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ruleId'
+      responses:
+        '200':
+          description: Rule details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitRule'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /rules/{ruleId}:
+    put:
+      tags:
+        - configuration
+      summary: Update rate limit rule
+      description: Update an existing rate limit rule
+      operationId: updateRule
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ruleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RateLimitRule'
+      responses:
+        '200':
+          description: Rule updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitRule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /rules/{ruleId}:
+    delete:
+      tags:
+        - configuration
+      summary: Delete rate limit rule
+      description: Delete a rate limit rule
+      operationId: deleteRule
+      security:
+        - ApiKeyAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ruleId'
+      responses:
+        '204':
+          description: Rule deleted successfully
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /health:
+    get:
+      tags:
+        - monitoring
+      summary: Health check
+      description: Check service health and connectivity
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "healthy"
+                  redis:
+                    type: string
+                    example: "connected"
+                  uptime:
+                    type: integer
+                    description: Uptime in seconds
+                    example: 3600
+        '503':
+          description: Service is unhealthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "unhealthy"
+                  error:
+                    type: string
+                    example: "redis connection failed"
+
+  /metrics:
+    get:
+      tags:
+        - monitoring
+      summary: Prometheus metrics
+      description: |
+        Expose metrics in Prometheus format.
+        Requires authentication unless configured otherwise.
+      operationId: getMetrics
+      security:
+        - ApiKeyAuth: []
+      responses:
+        '200':
+          description: Prometheus metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: |
+                  # HELP rate_limit_requests_total Total number of rate limit checks
+                  # TYPE rate_limit_requests_total counter
+                  rate_limit_requests_total{algorithm="token_bucket"} 12345
+                  # HELP rate_limit_allowed_total Total number of allowed requests
+                  # TYPE rate_limit_allowed_total counter
+                  rate_limit_allowed_total 11500
+                  # HELP rate_limit_denied_total Total number of denied requests
+                  # TYPE rate_limit_denied_total counter
+                  rate_limit_denied_total 845
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key for authentication
+    AdminAuth:
+      type: apiKey
+      in: header
+      name: X-Admin-Key
+      description: Admin key for privileged operations
+
+  schemas:
+    RateLimitCheckRequest:
+      type: object
+      required:
+        - key
+        - limit
+        - window
+      properties:
+        key:
+          type: string
+          description: Unique identifier (user ID, API key, IP address, etc.)
+          example: "user:123"
+        algorithm:
+          type: string
+          enum: [token_bucket, leaky_bucket, fixed_window, sliding_window]
+          default: token_bucket
+          description: Rate limiting algorithm to use
+        limit:
+          type: integer
+          minimum: 1
+          description: Maximum number of requests allowed
+          example: 100
+        burst:
+          type: integer
+          minimum: 0
+          description: Burst capacity (for token bucket only)
+          example: 10
+        window:
+          type: integer
+          minimum: 1
+          description: Time window in seconds
+          example: 60
+        metadata:
+          type: object
+          description: Optional metadata to associate with the request
+          additionalProperties: true
+
+    RateLimitCheckResponse:
+      type: object
+      properties:
+        allowed:
+          type: boolean
+          description: Whether the request is allowed
+        remaining:
+          type: integer
+          minimum: 0
+          description: Number of requests remaining in the window
+        reset:
+          type: integer
+          description: Unix timestamp when the window resets
+          format: int64
+        retry_after:
+          type: integer
+          minimum: 0
+          description: Seconds until retry is allowed (0 if allowed)
+        limit:
+          type: integer
+          description: The configured limit
+        window:
+          type: integer
+          description: The configured window in seconds
+
+    RateLimitRule:
+      type: object
+      required:
+        - id
+        - name
+        - key_pattern
+        - limit
+        - window
+      properties:
+        id:
+          type: string
+          description: Unique rule identifier
+          example: "rule-abc123"
+        name:
+          type: string
+          description: Human-readable rule name
+          example: "API rate limit"
+        description:
+          type: string
+          description: Rule description
+          example: "Default rate limit for API clients"
+        key_pattern:
+          type: string
+          description: Pattern to match keys (glob or regex)
+          example: "api:*"
+        algorithm:
+          type: string
+          enum: [token_bucket, leaky_bucket, fixed_window, sliding_window]
+          default: token_bucket
+        limit:
+          type: integer
+          minimum: 1
+          description: Maximum requests per window
+          example: 100
+        burst:
+          type: integer
+          minimum: 0
+          description: Burst capacity (token bucket only)
+          example: 10
+        window:
+          type: integer
+          minimum: 1
+          description: Time window in seconds
+          example: 60
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 100
+          default: 50
+          description: Rule priority (higher evaluated first)
+        enabled:
+          type: boolean
+          default: true
+          description: Whether the rule is active
+        created_at:
+          type: string
+          format: date-time
+          description: Timestamp when rule was created
+        updated_at:
+          type: string
+          format: date-time
+          description: Timestamp when rule was last updated
+
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Error code
+              example: "RATE_LIMIT_EXCEEDED"
+            message:
+              type: string
+              description: Human-readable error message
+              example: "Rate limit exceeded"
+            details:
+              type: object
+              description: Additional error details
+            request_id:
+              type: string
+              description: Request ID for debugging
+              example: "req-abc123"
+
+  parameters:
+    ruleId:
+      name: ruleId
+      in: path
+      required: true
+      description: Rule ID
+      schema:
+        type: string
+      example: "rule-abc123"
+
+  headers:
+    X-RateLimit-Limit:
+      description: The rate limit ceiling for the current window
+      schema:
+        type: integer
+      example: 100
+    X-RateLimit-Remaining:
+      description: Number of requests remaining in the current window
+      schema:
+        type: integer
+      example: 99
+    X-RateLimit-Reset:
+      description: Unix timestamp when the current window resets
+      schema:
+        type: integer
+        format: int64
+      example: 1712894400
+    X-RateLimit-Reset-After:
+      description: Seconds until the window resets
+      schema:
+        type: integer
+      example: 45
+    Retry-After:
+      description: Seconds until the client can retry
+      schema:
+        type: integer
+      example: 30
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "INVALID_REQUEST"
+              message: "Invalid request body"
+              details:
+                field: "limit"
+                reason: "must be greater than 0"
+              request_id: "req-abc123"
+
+    Unauthorized:
+      description: Unauthorized - missing or invalid API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "UNAUTHORIZED"
+              message: "Missing or invalid API key"
+              request_id: "req-abc123"
+
+    Forbidden:
+      description: Forbidden - insufficient permissions
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "FORBIDDEN"
+              message: "Admin privileges required"
+              request_id: "req-abc123"
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "NOT_FOUND"
+              message: "Rule not found"
+              request_id: "req-abc123"
+
+    Conflict:
+      description: Resource already exists
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "CONFLICT"
+              message: "Rule with this ID already exists"
+              request_id: "req-abc123"
+
+    InternalError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: "INTERNAL_ERROR"
+              message: "An unexpected error occurred"
+              request_id: "req-abc123"

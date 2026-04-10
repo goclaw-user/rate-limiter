@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package ratelimiter.v1;
+
+// RateLimiter service definition
+service RateLimiter {
+  // Check if a request should be allowed
+  rpc CheckLimit (CheckLimitRequest) returns (CheckLimitResponse);
+  
+  // Reset rate limit for a specific client
+  rpc ResetLimit (ResetLimitRequest) returns (ResetLimitResponse);
+  
+  // Get current rate limit status
+  rpc GetStatus (GetStatusRequest) returns (GetStatusResponse);
+  
+  // Batch check multiple requests
+  rpc BatchCheck (BatchCheckRequest) returns (BatchCheckResponse);
+}
+
+// Check if a request should be allowed
+message CheckLimitRequest {
+  string client_id = 1;
+  string request_key = 2;
+  int32 limit = 3;
+  int32 window_seconds = 4;
+}
+
+message CheckLimitResponse {
+  bool allowed = 1;
+  int64 remaining = 2;
+  int64 reset_time = 3;
+  string error = 4;
+}
+
+// Reset rate limit for a specific client
+message ResetLimitRequest {
+  string client_id = 1;
+  string request_key = 2;
+}
+
+message ResetLimitResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// Get current rate limit status
+message GetStatusRequest {
+  string client_id = 1;
+  string request_key = 2;
+}
+
+message GetStatusResponse {
+  int32 limit = 1;
+  int64 remaining = 2;
+  int64 reset_time = 3;
+  string error = 4;
+}
+
+// Batch check multiple requests
+message BatchCheckRequest {
+  repeated CheckItem items = 1;
+}
+
+message CheckItem {
+  string client_id = 1;
+  string request_key = 2;
+  int32 limit = 3;
+  int32 window_seconds = 4;
+}
+
+message BatchCheckResponse {
+  repeated CheckResult results = 1;
+}
+
+message CheckResult {
+  string client_id = 1;
+  bool allowed = 2;
+  int64 remaining = 3;
+  int64 reset_time = 4;
+  string error = 5;
+}

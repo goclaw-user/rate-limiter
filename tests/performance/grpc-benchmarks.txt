@@ -1,0 +1,82 @@
+# ghz Benchmark Script for gRPC Rate Limiter Service
+# Usage: Save this content and run with bash
+
+# Set environment variables
+export GRPC_HOST="${GRPC_HOST:-localhost:9090}"
+export GRPC_CALL="${GRPC_CALL:-ratelimiter.v1.RateLimiter/CheckLimit}"
+export PROTO="./ratelimiter.proto"
+export DURATION="${DURATION:-30s}"
+export CONCURRENCY="${CONCURRENCY:-50}"
+export RPS="${RPS:-100}"
+export OUTPUT_DIR="${OUTPUT_DIR:-./results}"
+
+echo "🚀 Starting gRPC benchmarks..."
+echo "================================"
+echo "Host: ${GRPC_HOST}"
+echo "Call: ${GRPC_CALL}"
+echo "Duration: ${DURATION}"
+echo "Concurrency: ${CONCURRENCY}"
+echo "RPS: ${RPS}"
+echo "================================"
+
+# Create output directory
+mkdir -p "${OUTPUT_DIR}"
+
+# Create test data file
+cat > "${OUTPUT_DIR}/data.json" << 'EOF'
+{
+  "client_id": "test-client-{{$randomInt:1-100}}",
+  "request_key": "/api/test",
+  "limit": 100,
+  "window_seconds": 60
+}
+EOF
+
+# Benchmark 1: Basic CheckLimit
+echo ""
+echo "📊 Benchmark 1: Basic CheckLimit"
+echo "--------------------------------"
+ghz --insecure \
+  --proto "${PROTO}" \
+  --call "${GRPC_CALL}" \
+  --duration "${DURATION}" \
+  --concurrency "${CONCURRENCY}" \
+  --rps "${RPS}" \
+  --data-file "${OUTPUT_DIR}/data.json" \
+  --format json \
+  --output "${OUTPUT_DIR}/basic-checklimit.json" \
+  "${GRPC_HOST}"
+
+# Benchmark 2: High concurrency stress test
+echo ""
+echo "📊 Benchmark 2: High Concurrency Stress Test"
+echo "---------------------------------------------"
+ghz --insecure \
+  --proto "${PROTO}" \
+  --call "${GRPC_CALL}" \
+  --duration "${DURATION}" \
+  --concurrency 200 \
+  --rps 500 \
+  --data-file "${OUTPUT_DIR}/data.json" \
+  --format json \
+  --output "${OUTPUT_DIR}/high-concurrency.json" \
+  "${GRPC_HOST}"
+
+# Benchmark 3: Latency distribution
+echo ""
+echo "📊 Benchmark 3: Latency Distribution"
+echo "------------------------------------"
+ghz --insecure \
+  --proto "${PROTO}" \
+  --call "${GRPC_CALL}" \
+  --duration 60s \
+  --concurrency 10 \
+  --rps 50 \
+  --data-file "${OUTPUT_DIR}/data.json" \
+  --format json \
+  --output "${OUTPUT_DIR}/latency-distribution.json" \
+  "${GRPC_HOST}"
+
+echo ""
+echo "✅ All benchmarks complete!"
+echo "Results saved to: ${OUTPUT_DIR}"
